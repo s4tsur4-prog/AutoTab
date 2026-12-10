@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import copy
 import io
+import math
 from pathlib import Path
 import shutil
+import struct
 import sys
 import tempfile
 import time
@@ -30,6 +32,20 @@ def wav_bytes():
         handle.setsampwidth(2)
         handle.setframerate(8000)
         handle.writeframes(b"\x00\x00" * 24000)
+    return buffer.getvalue()
+
+
+def audible_wav_bytes():
+    """Original 440 Hz source, independent of any transcription model."""
+    sample_rate = 8000
+    samples = [round(0.25 * 32767 * math.sin(2 * math.pi * 440 * i / sample_rate))
+               for i in range(sample_rate * 3)]
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(sample_rate)
+        handle.writeframes(struct.pack("<" + "h" * len(samples), *samples))
     return buffer.getvalue()
 
 
@@ -58,6 +74,7 @@ class StudioApiTests(unittest.TestCase):
                 "tone": {"status": "not_estimated"},
             }
 
+        self.analyzer = deterministic_analyzer
         self.app = create_app(self.root, analyzer=deterministic_analyzer, api_token="")
         self.client = TestClient(self.app)
         self.client.__enter__()
@@ -66,16 +83,17 @@ class StudioApiTests(unittest.TestCase):
         self.client.__exit__(None, None, None)
         self.temporary.cleanup()
 
-    def upload(self, filename="phrase.wav"):
-        response = self.client.post(
+    def upload(self, filename="phrase.wav", client=None, audio_payload=None):
+        client = client or self.client
+        response = client.post(
             "/api/projects", data={"start": "0.5", "duration": "2", "separate": "false"},
-            files={"file": (filename, wav_bytes(), "audio/wav")},
+            files={"file": (filename, wav_bytes() if audio_payload is None else audio_payload, "audio/wav")},
         )
         self.assertEqual(response.status_code, 202, response.text)
         project_id = response.json()["id"]
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline:
-            project = self.client.get(f"/api/projects/{project_id}").json()
+            project = client.get(f"/api/projects/{project_id}").json()
             if project["status"] in {"ready", "error"}:
                 self.assertEqual(project["status"], "ready", project.get("message"))
                 return project
@@ -158,6 +176,42 @@ class StudioApiTests(unittest.TestCase):
             self.assertEqual(client.post("/api/session", json={"token": "test-access-only"}).status_code, 200)
             self.assertEqual(client.get("/api/projects").status_code, 200)
             self.assertEqual(client.post("/api/demo", headers={"Origin": "https://different.example"}).status_code, 403)
+
+    def test_cookie_authenticated_range_preserves_audible_pcm(self):
+        protected = create_app(Path(self.temporary.name) / "cookie-playback",
+                               analyzer=self.analyzer, api_token="cookie-playback-test-only")
+        with TestClient(protected, base_url="https://studio.test") as client:
+            login = client.post("/api/session", json={"token": "cookie-playback-test-only"},
+                                headers={"Origin": "https://studio.test"})
+            self.assertEqual(login.status_code, 200)
+            self.assertIn("studio_session", client.cookies)
+            self.assertIn("httponly", login.headers["set-cookie"].lower())
+            self.assertIn("secure", login.headers["set-cookie"].lower())
+            self.assertNotIn("authorization", client.headers)
+            project = self.upload(client=client, audio_payload=audible_wav_bytes())
+            url = project["media"][0]["url"] + "?semitones=0"
+            full = client.get(url)
+            self.assertEqual(full.status_code, 200)
+            self.assertEqual(full.headers["content-type"], "audio/wav")
+            with wave.open(io.BytesIO(full.content), "rb") as handle:
+                self.assertEqual(handle.getsampwidth(), 2)
+                pcm = handle.readframes(handle.getnframes())
+            samples = struct.unpack("<" + "h" * (len(pcm) // 2), pcm)
+            rms = math.sqrt(sum(value * value for value in samples) / len(samples)) / 32768
+            self.assertGreater(rms, 0.1, "Generated audible input became silent after processing")
+            first = client.get(url, headers={"Range": "bytes=0-255"})
+            self.assertEqual(first.status_code, 206)
+            self.assertEqual(first.headers["content-type"], "audio/wav")
+            self.assertEqual(first.headers["accept-ranges"], "bytes")
+            self.assertEqual(first.headers["content-range"], f"bytes 0-255/{len(full.content)}")
+            self.assertEqual(first.content, full.content[:256])
+            self.assertTrue(first.content.startswith(b"RIFF"))
+            later = client.get(url, headers={"Range": "bytes=4096-8191"})
+            self.assertEqual(later.status_code, 206)
+            self.assertEqual(later.content, full.content[4096:8192])
+            # A cleared or expired browser session must not receive audio bytes.
+            client.cookies.clear()
+            self.assertEqual(client.get(url, headers={"Range": "bytes=0-255"}).status_code, 401)
 
 
 if __name__ == "__main__":

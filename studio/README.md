@@ -60,11 +60,15 @@ Studio secara eksplisit memakai model ONNX resmi yang disertakan Basic Pitch. Me
 
 1. Pilih file atau tautan YouTube, lalu tentukan bagian yang ingin dipelajari.
 2. Aktifkan pemisahan untuk lagu dengan banyak instrumen. Untuk gitar solo yang sudah bersih, matikan opsi ini.
-3. Tunggu analisis. Pilih stem gitar pada pemutar, perlambat, dan gunakan A/B untuk mengulang frasa.
+3. Tunggu analisis. Pemutar mulai dari Audio asli. Pilih stem gitar bila ingin mendengar hasil pemisahannya, perlambat, dan gunakan A/B untuk mengulang frasa.
 4. Klik angka tab untuk mengubah nada/posisinya. Label teknik yang dipilih adalah koreksi pengguna.
 5. Simpan koreksi, ubah nada dasar bila diperlukan, lalu unduh hasil.
 
 Tombol demo menghasilkan audio latihan sintetis dan benar-benar mengirimkannya melalui mesin analisis. Demo tersebut bukan rekaman lagu pengguna dan bukan pengukuran akurasi lagu.
+
+Jika suara belum terdengar, pilih **Audio asli** dan mulai dari **0:00**. Stem hasil pemisahan dapat sangat pelan, terutama pada audio sintetis yang tidak dikenali sebagai gitar. Bagian **Pemutar bawaan perangkat** membuka kontrol audio browser untuk sumber yang sama. Pesan pemutar membedakan izin pemutaran, masalah jaringan, format/decode, dan kondisi mute atau volume nol; aplikasi tidak mengubah volume perangkat secara otomatis.
+
+Pergantian instrumen di tengah audio mempertahankan posisinya. Setelah audio selesai, sumber berikutnya kembali ke awal dan menunggu tombol Putar.
 
 ## Data dan akses
 
@@ -81,7 +85,7 @@ Data default: `~/.local/share/autotab-studio`, terpisah dari checkout Git. Setia
 
 Jalankan **satu worker API** per direktori data. Antrean analisis berjalan satu per satu. Proyek yang terputus karena restart ditandai gagal dengan pesan yang jelas.
 
-Untuk server, tersedia [template systemd](scripts/autotab-studio.service) dengan satu CPU, batas memori 3 GB, user layanan khusus, loopback, dan direktori data terpisah. Template ini belum terpasang. Siapkan `/etc/autotab-studio.env` dengan token, izin 0600, serta direktori `/var/lib/autotab-studio` dan `/var/cache/autotab-studio` milik user layanan. Gunakan HTTPS/reverse proxy atau SSH tunnel untuk akses dari perangkat lain; konfigurasi domain mengikuti server yang dipakai.
+Untuk server, tersedia [template systemd](scripts/autotab-studio.service) dengan satu CPU, batas memori 3 GB, user layanan khusus, loopback, dan direktori data terpisah. Siapkan `/etc/autotab-studio.env` dengan token, izin 0600, serta direktori `/var/lib/autotab-studio` dan `/var/cache/autotab-studio` milik user layanan. Gunakan HTTPS/reverse proxy atau SSH tunnel untuk akses dari perangkat lain; konfigurasi domain mengikuti server yang dipakai.
 
 ## YouTube
 
@@ -96,9 +100,23 @@ python3 studio/scripts/install.py --light --dev
 studio/.venv/bin/python -m unittest discover -s studio/tests -v
 studio/.venv/bin/python studio/scripts/evaluate_audio.py
 node --check studio/static/app.js
+npm ci --prefix studio
+npm test --prefix studio
 ```
 
 Uji pertama memeriksa aturan musik, penanganan audio, penyimpanan, autentikasi, konflik revisi dan ekspor. Skrip kedua benar-benar menjalankan Basic Pitch pada frasa sintetis dengan referensi yang diketahui. Akurasi pada rekaman nyata tetap perlu dinilai terpisah.
+
+Tes pemutar membutuhkan Node 24 dan memakai jsdom dengan media simulasi. Tes ini memeriksa pergantian sumber, posisi akhir, pemanggilan Play, kontrol bawaan, dan penanganan error; tidak membuktikan keluaran suara pada iPhone.
+
+Operator dapat memeriksa amplitudo file asli/stem tanpa menjalankan model kembali:
+
+```bash
+python3 studio/scripts/check_playback.py --project PROJECT_ID
+# Opsional: verifikasi pengiriman media dengan cookie sesi melalui HTTPS.
+python3 studio/scripts/check_playback.py --project PROJECT_ID --base-url https://your-studio.example
+```
+
+Skrip membaca konfigurasi layanan lokal, melaporkan RMS/peak, kanal, downmix mono dan kelengkapan WAV, serta tidak menampilkan token atau cookie. Tanpa `--base-url`, tidak ada permintaan jaringan. Gunakan hanya alamat studio sendiri untuk pemeriksaan HTTPS.
 
 ## Komponen dan lisensi
 

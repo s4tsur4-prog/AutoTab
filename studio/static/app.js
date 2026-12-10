@@ -20,6 +20,7 @@
     selectedChord: null, loop: {a: 0, b: 0, enabled: false}, selectedMedia: null,
     audioContext: null, synthNodes: [], synthMaster: null, synthTimer: null, toastTimer: null,
     confirmResolve: null, pollGeneration: 0, sourceGeneration: 0,
+    playAttempt: 0, audioError: false,
   };
   const audio = $("audio");
   const copy = (obj) => JSON.parse(JSON.stringify(obj));
@@ -348,7 +349,7 @@
     const media = Array.isArray(state.project.media) ? state.project.media : [];
     const current = reset ? null : state.selectedMedia;
     $("audio-source").innerHTML = media.map((item) => `<option value="${escapeHTML(item.name)}">${escapeHTML(item.label || item.name)}</option>`).join("");
-    const preferred = media.find((item) => item.name === current) || media.find((item) => /guitar/i.test(item.name)) || media[0];
+    const preferred = media.find((item) => item.name === current) || media.find((item) => item.name === "original") || media[0];
     if (preferred) {
       $("audio-source").value = preferred.name;
       const oldName = state.selectedMedia;
@@ -368,10 +369,16 @@
     }
   }
   function loadAudio(media, reset = false) {
-    const position = reset ? 0 : elapsed();
-    const resume = !audio.paused;
+    // Snapshot the old source before pause/load clears its ended state. A prior
+    // source switch could leave it at duration - 0.01, so include that tiny tail.
+    const oldPosition = elapsed(), oldDuration = Number(audio.duration);
+    const finished = audio.ended || (Number.isFinite(oldDuration) && oldDuration > 0 && oldPosition >= oldDuration - 0.05);
+    const position = reset || finished ? 0 : oldPosition;
+    const resume = !reset && !finished && !audio.paused;
     audio.pause();
     const generation = ++state.sourceGeneration;
+    state.playAttempt++;
+    state.audioError = false;
     const url = new URL(media.url, location.href);
     if (url.origin !== location.origin) {
       $("audio-message").textContent = "Alamat audio tidak berasal dari studio ini.";
@@ -380,23 +387,69 @@
     }
     url.searchParams.set("semitones", String(Number(state.project.transposition || 0)));
     audio.src = url.pathname + url.search;
-    audio.playbackRate = Number($("playback-speed").value);
-    audio.preservesPitch = true;
     audio.addEventListener("loadedmetadata", () => {
       if (generation !== state.sourceGeneration) return;
-      audio.currentTime = Math.min(position, Math.max(0, audio.duration - 0.01));
-      if (resume) playAudio();
+      // A fresh source already starts at zero. Avoid seeking while its first play
+      // request is pending, and never defer play() to this non-gesture event.
+      if (position > 0) {
+        const end = Number.isFinite(audio.duration) ? audio.duration : duration();
+        try { audio.currentTime = Math.min(position, Math.max(0, end - 0.01)); }
+        catch (_) { audioMessage("Audio siap. Pilih kembali posisi yang ingin didengarkan."); }
+      }
     }, {once: true});
     audio.load();
-    $("audio-message").textContent = Number(state.project.transposition || 0) ? "Audio mengikuti transpose. Pemutaran pertama mungkin perlu waktu untuk menyiapkannya." : "";
-    $("audio-message").hidden = !Number(state.project.transposition || 0);
+    playbackSpeed();
+    audioMessage(Number(state.project.transposition || 0) ? "Menyiapkan audio sesuai transpose…" : "Menyiapkan audio…");
+    // Source changes from the instrument selector retain the user's gesture.
+    // A paused player stays paused; no new autoplay is introduced.
+    if (resume) playAudio();
+  }
+  function playbackSpeed() {
+    const rate = Number($("playback-speed").value);
+    audio.defaultPlaybackRate = rate;
+    audio.playbackRate = rate;
+    audio.preservesPitch = true;
+    if ("webkitPreservesPitch" in audio) audio.webkitPreservesPitch = true;
+  }
+  function audioMessage(message, error = false, code = "") {
+    $("audio-message").textContent = message;
+    $("audio-message").hidden = !message;
+    $("audio-message").classList.toggle("audio-error", error);
+    $("audio-message").dataset.error = code;
+  }
+  function playbackError(error) {
+    const name = error?.name || "";
+    const code = Number(error?.code || audio.error?.code || 0);
+    // Changing sources or pressing pause can abort an outstanding play request.
+    if (name === "AbortError" || code === 1) return;
+    state.audioError = true;
+    let message = "Audio belum dapat diputar. Coba tombol Putar pada pemutar bawaan perangkat di bawah pilihan instrumen.";
+    if (name === "NotAllowedError") message = "Peramban belum mengizinkan pemutaran. Ketuk Putar pada pemutar bawaan perangkat yang terbuka di bawah pilihan instrumen.";
+    else if (name === "NotSupportedError" || code === 4) message = "Audio belum dapat dibaca oleh peramban ini. Coba Audio asli atau pemutar bawaan perangkat.";
+    else if (code === 2) message = "Audio gagal dimuat dari studio. Periksa koneksi lalu coba Putar lagi pada pemutar bawaan perangkat.";
+    else if (code === 3) message = "Peramban gagal membaca data audio. Coba Audio asli atau buka kembali latihan ini.";
+    audioMessage(message, true, name || `MEDIA_ERROR_${code}`);
+    $("native-player").open = true;
+  }
+  function playbackFeedback() {
+    if (state.audioError) return;
+    if (audio.muted || audio.volume === 0) {
+      audioMessage("Pemutar sedang disenyapkan. Nyalakan suara melalui pemutar bawaan perangkat di bawah pilihan instrumen.");
+      $("native-player").open = true;
+    } else audioMessage("");
   }
   async function playAudio() {
     stopSynth();
-    try { await audio.play(); }
-    catch (_) {
-      $("audio-message").textContent = "Audio belum dapat diputar. Tunggu sebentar lalu tekan Putar lagi.";
-      $("audio-message").hidden = false;
+    const generation = state.sourceGeneration, attempt = ++state.playAttempt;
+    try {
+      // Call play() before any asynchronous work so a direct tap stays valid.
+      await audio.play();
+      if (generation !== state.sourceGeneration || attempt !== state.playAttempt) return;
+      state.audioError = false;
+      playbackFeedback();
+    } catch (error) {
+      if (generation !== state.sourceGeneration || attempt !== state.playAttempt) return;
+      playbackError(error);
     }
   }
   function seek(time, play = false) {
@@ -565,8 +618,17 @@
     const AudioContext = window.AudioContext || window.webkitAudioContext;
     if (!AudioContext) { toast("Peramban ini belum mendukung pemutar suara tab.", true); return; }
     audio.pause();
-    state.audioContext ||= new AudioContext();
-    await state.audioContext.resume();
+    try {
+      state.audioContext ||= new AudioContext();
+      await state.audioContext.resume();
+      if (state.audioContext.state !== "running") {
+        toast("Pemutar suara tab belum aktif. Ketuk Suara tab lagi.", true);
+        return;
+      }
+    } catch (_) {
+      toast("Pemutar suara tab belum dapat dimulai. Ketuk Suara tab lagi atau gunakan pemutar audio asli.", true);
+      return;
+    }
     const start = state.loop.enabled ? state.loop.a : elapsed();
     const end = state.loop.enabled ? state.loop.b : Math.min(duration(), start + 12);
     const notes = (state.draft?.notes || []).filter((note) => Number(note.start) >= start - 0.01 && Number(note.start) < end);
@@ -675,19 +737,22 @@
 
   // Playback and looping use the source audio's unmodified timestamps.
   $("play-button").addEventListener("click", () => audio.paused ? playAudio() : audio.pause());
-  audio.addEventListener("play", () => { $("play-symbol").textContent = "Ⅱ"; $("play-button").setAttribute("aria-label", "Jeda audio"); });
+  audio.addEventListener("play", () => { stopSynth(); $("play-symbol").textContent = "Ⅱ"; $("play-button").setAttribute("aria-label", "Jeda audio"); });
   audio.addEventListener("pause", () => { $("play-symbol").textContent = "▶"; $("play-button").setAttribute("aria-label", "Putar audio"); updatePlayhead(); });
   audio.addEventListener("loadedmetadata", updatePlayhead);
+  audio.addEventListener("canplay", () => { if (!state.audioError) { if (audio.paused) audioMessage(""); else playbackFeedback(); } });
+  audio.addEventListener("waiting", () => { if (!state.audioError) audioMessage("Audio sedang dimuat…"); });
+  audio.addEventListener("playing", () => { state.audioError = false; playbackFeedback(); });
+  audio.addEventListener("volumechange", () => { if (!audio.paused) playbackFeedback(); });
   audio.addEventListener("timeupdate", () => { if (state.loop.enabled && audio.currentTime >= state.loop.b) audio.currentTime = state.loop.a; updatePlayhead(); });
   audio.addEventListener("ended", () => { if (state.loop.enabled) { seek(state.loop.a); playAudio(); } });
   audio.addEventListener("error", () => {
     if (!audio.getAttribute("src")) return;
-    $("audio-message").textContent = "Audio belum berhasil dimuat. Coba pilih kembali instrumennya, atau muat ulang halaman.";
-    $("audio-message").hidden = false;
+    playbackError(audio.error);
   });
   $("seek").addEventListener("input", () => seek(Number($("seek").value)));
   $("back-five").addEventListener("click", () => seek(elapsed() - 5));
-  $("playback-speed").addEventListener("change", () => { audio.playbackRate = Number($("playback-speed").value); audio.preservesPitch = true; stopSynth(); });
+  $("playback-speed").addEventListener("change", () => { playbackSpeed(); stopSynth(); });
   $("audio-source").addEventListener("change", () => {
     const media = state.project.media.find((item) => item.name === $("audio-source").value);
     if (media) { state.selectedMedia = media.name; loadAudio(media); }

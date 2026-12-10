@@ -30,3 +30,10 @@ jobs:
         run: python studio/scripts/evaluate_audio.py
       - name: Check frontend JavaScript
         run: node --check studio/static/app.js
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Test playback controls
+        run: |
+          npm ci --prefix studio
+          npm test --prefix studio

@@ -6,7 +6,7 @@ Tanggal: 10 Desember 2026. Lingkungan: Linux x86_64, Python 3.12, CPU.
 
 Alur pemrosesan audio, penyusunan tab, penyimpanan koreksi, transpose dan ekspor berfungsi dalam lingkungan pengujian. **Ketepatan transkripsi musik belum cukup untuk dianggap sebagai jawaban final tanpa koreksi.** Pengujian menemukan nada tambahan, nada terlewat, dan kesalahan BPM pada salah satu contoh.
 
-Tidak ada klaim akurasi universal, tidak ada klaim mampu mengidentifikasi seluruh teknik/gear, dan tidak ada klaim sudah live pada VPS.
+Tidak ada klaim akurasi universal atau kemampuan mengidentifikasi seluruh teknik/gear. Pengujian awal di bawah dilakukan sebelum pemasangan; pemeriksaan pemutar setelah pemasangan dicatat terpisah.
 
 ## Pemeriksaan aplikasi
 
@@ -96,11 +96,23 @@ CENS meratakan fitur selama sekitar satu detik. Batas perpindahan chord tetap pe
 - Ekspor TXT, MIDI dan JSON dari proyek audio nyata berhasil; reset mengembalikan daftar nada analisis asli.
 - Ekspor MIDI berisi pitch/timing. Kontur, teknik dan posisi rinci tersedia di JSON.
 
+## Pemeriksaan keluhan pemutar, 10 Desember 2026
+
+File yang benar-benar dilayani VPS diunduh melalui sesi browser terautentikasi. Pada proyek sintetis 10 detik, kedua file lengkap, PCM16 stereo 44,1 kHz:
+
+| Media | RMS | Peak | Hasil downmix mono |
+|---|---:|---:|---|
+| Audio asli | −19,41 dBFS | −6,46 dBFS | Tidak ada pembatalan fase; kanal identik |
+| Gitar hasil pemisahan | −73,35 dBFS | −41,30 dBFS | Sangat pelan, bukan digital silence |
+
+Kode yang sedang tayang memilih Gitar secara otomatis. Selain itu, bug posisi akhir direproduksi di browser: audio selesai pada 10/10 detik, pergantian sumber menempatkan audio baru pada 9,99/10 detik, dan Play langsung berakhir. File asli mempunyai sinyal normal; observasi browser menunjukkan `readyState=4`, tidak muted, dan tanpa media error. Ini belum membuktikan suara terdengar pada perangkat pengguna.
+
+Perbaikan memilih Audio asli pada awal proyek, mengembalikan posisi sumber berikutnya ke nol setelah audio selesai, mempertahankan posisi di tengah audio, serta menyediakan kontrol audio bawaan dan pesan kegagalan yang lebih khusus. **16 skenario DOM/controller lulus**, menggunakan media simulasi. **8 tes API lulus** termasuk tambahan login cookie HTTPS tanpa Bearer, WAV bernada 440 Hz setelah FFmpeg, rentang byte HTTP 206 yang cocok, dan penolakan 401 setelah cookie dihapus. Hasil ini perlu dilengkapi verifikasi sesudah pemasangan perbaikan dan percobaan suara pada perangkat pengguna.
+
 ## Belum terverifikasi atau belum tersedia
 
 - Unduhan audio dari contoh YouTube tertahan permintaan konfirmasi anti-bot. Pembacaan metadata saja tidak dianggap keberhasilan memperoleh audio.
-- Tampilan visual browser dan pemutaran interaktif pada perangkat pengguna belum diuji.
-- Layanan VPS belum dipasang; tidak ada URL publik yang dinyatakan live.
+- Pengguna melaporkan audio belum terdengar pada iPhone; penyelesaian keluhan perlu dikonfirmasi sesudah perbaikan pemutar dipasang.
 - Teknik gitar otomatis, pengenalan efek, amp, kabinet, merek serta setting asli belum tersedia.
 
 ## Mengulang pemeriksaan
@@ -110,6 +122,8 @@ studio/.venv/bin/python -m unittest discover -s studio/tests -v
 studio/.venv/bin/python studio/scripts/evaluate_audio.py
 studio/.venv/bin/python studio/scripts/smoke_project.py --with-stems
 node --check studio/static/app.js
+npm ci --prefix studio
+npm test --prefix studio
 ```
 
 Utamakan kegunaan draf dan beban koreksi pada rekaman yang benar-benar hendak dipelajari. Penambahan model berikutnya perlu menunjukkan peningkatan pada contoh lain, bukan hanya pada dua potongan GuitarSet yang digunakan selama pengembangan ini.
