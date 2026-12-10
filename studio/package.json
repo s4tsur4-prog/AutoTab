@@ -1,0 +1,15 @@
+{
+  "name": "autotab-studio-ui-tests",
+  "version": "0.1.0",
+  "private": true,
+  "description": "DOM regression tests for AutoTab Studio; not required to run the app",
+  "scripts": {
+    "test": "node tests/test_player.cjs"
+  },
+  "engines": {
+    "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
+  },
+  "devDependencies": {
+    "jsdom": "31.1.0"
+  }
+}

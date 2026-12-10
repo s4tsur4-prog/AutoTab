@@ -42,3 +42,4 @@ studio/data/
 studio/.env
 studio/.pytest_cache/
 studio/validation-local/
+studio/node_modules/
