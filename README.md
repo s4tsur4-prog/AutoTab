@@ -1,5 +1,19 @@
 # AutoTab
 
+## AutoTab Studio — aplikasi latihan gitar
+
+Versi aplikasi baru berada di **[studio/](studio/README.md)**: pemisahan instrumen,
+draf tab yang dapat diedit, chord/BPM, transpose audio dan tab, serta loop latihan.
+Lihat **[hasil pengujian dan batas kemampuan](studio/VALIDATION.md)** sebelum
+menganggap hasil analisis sebagai transkripsi yang sudah benar.
+
+```bash
+python3 studio/scripts/install.py
+bash studio/scripts/run.sh
+```
+
+Bagian di bawah adalah dokumentasi CLI AutoTab upstream yang dipertahankan.
+
 AI-powered guitar tab transcription from MP3 files. Automatically converts audio to readable guitar tabs using state-of-the-art open-source models.
 
 ## Pipeline
@@ -123,7 +137,7 @@ guitar-tabs/
 
 This tool uses open-source AI models. Refer to each model's license:
 - Demucs: MIT
-- Basic Pitch: CC BY-NC 4.0
+- Basic Pitch: Apache-2.0 (see Spotify's official repository)
 - Tuttut: MIT
 
 ## Contributing

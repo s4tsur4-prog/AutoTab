@@ -1,0 +1,17 @@
+# Tested on Linux x86_64, Python 3.12. Basic Pitch is installed separately
+# with --no-deps because this app explicitly uses ONNX, not TensorFlow.
+fastapi==0.166.0
+uvicorn==0.56.0
+python-multipart==0.0.34
+numpy==1.26.4
+scipy==1.17.1
+librosa==0.11.0
+soundfile==0.13.1
+onnxruntime==1.32.0; platform_system == "Linux"
+onnxruntime>=1.20,<2; platform_system != "Linux"
+pretty_midi==0.2.11.post0
+mir_eval==0.8.2
+resampy==0.4.2
+scikit-learn==1.10.0
+yt-dlp[default]==2026.12.6
+typing_extensions>=4.12,<5
