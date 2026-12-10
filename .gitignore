@@ -37,3 +37,8 @@ separated/
 # OS
 .DS_Store
 Thumbs.db
+# AutoTab Studio local data
+studio/data/
+studio/.env
+studio/.pytest_cache/
+studio/validation-local/

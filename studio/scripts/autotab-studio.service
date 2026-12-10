@@ -1,0 +1,34 @@
+[Unit]
+Description=AutoTab Studio personal guitar practice
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=autotab-studio
+Group=autotab-studio
+WorkingDirectory=/opt/autotab-studio
+EnvironmentFile=/etc/autotab-studio.env
+Environment=STUDIO_DATA_DIR=/var/lib/autotab-studio
+Environment=XDG_CACHE_HOME=/var/cache/autotab-studio
+Environment=TORCH_HOME=/var/cache/autotab-studio/torch
+Environment=NUMBA_CACHE_DIR=/var/cache/autotab-studio/numba
+Environment=STUDIO_ANALYSIS_THREADS=1
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/autotab-studio/studio/.venv/bin/python -m studio --host 127.0.0.1 --port 8799
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+Nice=10
+CPUQuota=100%
+MemoryMax=3G
+TasksMax=128
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/autotab-studio /var/cache/autotab-studio
+
+[Install]
+WantedBy=multi-user.target
